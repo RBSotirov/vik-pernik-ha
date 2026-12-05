@@ -1,0 +1,75 @@
+vik_self_report:
+  alias: ВиК Перник - самоотчет на водомер
+  icon: mdi:water-pump
+  mode: single
+  fields:
+    reading:
+      name: Показание
+      description: Цяло число, не по-малко от последното изпратено
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 99999999
+          step: 1
+          mode: box
+  sequence:
+    - if:
+        - condition: template
+          value_template: >-
+            {% set r = reading | float(-1) %}
+            {{ r < 0 or r > 99999999 or r != (r | int) }}
+      then:
+        - action: persistent_notification.create
+          data:
+            title: ВиК Перник
+            message: "Невалидно показание: {{ reading }}. Трябва да е цяло число от 0 до 99999999."
+        - stop: "Невалидно показание"
+          error: true
+    - if:
+        - condition: template
+          value_template: >-
+            {{ not is_number(states('input_number.vik_last_reading'))
+            or (reading | int) < (states('input_number.vik_last_reading') | int(0)) }}
+      then:
+        - action: persistent_notification.create
+          data:
+            title: ВиК Перник
+            message: >-
+              Показанието {{ reading | int }} е по-малко от последното изпратено
+              ({{ states('input_number.vik_last_reading') }}) или helper-ът
+              няма числова стойност.
+        - stop: "Показанието е по-малко от последното изпратено"
+          error: true
+    - action: rest_command.vik_self_report
+      data:
+        reading: "{{ reading | int }}"
+      response_variable: resp
+      continue_on_error: true
+    # TODO: HTTP 200 вероятно се връща и при грешка. След първото реално
+    # изпращане да се добави проверка по текста на отговора (resp.content).
+    - if:
+        - condition: template
+          value_template: "{{ resp is not defined }}"
+      then:
+        - action: persistent_notification.create
+          data:
+            title: ВиК Перник
+            message: >-
+              Няма отговор от сайта за показание {{ reading | int }}.
+              Проверете ръчно дали е прието.
+        - stop: "Няма отговор от сайта"
+          error: true
+    - if:
+        - condition: template
+          value_template: "{{ resp.status | int(0) in range(200, 300) }}"
+      then:
+        - action: input_number.set_value
+          target:
+            entity_id: input_number.vik_last_reading
+          data:
+            value: "{{ reading | int }}"
+    - action: persistent_notification.create
+      data:
+        title: ВиК Перник
+        message: "Показание {{ reading | int }}, HTTP статус {{ resp.status }}"

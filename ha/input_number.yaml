@@ -1,0 +1,7 @@
+vik_last_reading:
+  name: Последно изпратено показание на водомера
+  min: 0
+  max: 99999999
+  step: 1
+  mode: box
+  icon: mdi:water
