@@ -46,8 +46,6 @@ vik_self_report:
         reading: "{{ reading | int }}"
       response_variable: resp
       continue_on_error: true
-    # TODO: HTTP 200 вероятно се връща и при грешка. След първото реално
-    # изпращане да се добави проверка по текста на отговора (resp.content).
     - if:
         - condition: template
           value_template: "{{ resp is not defined }}"
@@ -60,16 +58,36 @@ vik_self_report:
               Проверете ръчно дали е прието.
         - stop: "Няма отговор от сайта"
           error: true
+    # Сайтът връща HTTP 200 и цялата HTML страница; успехът се познава по текста.
+    # Как изглежда грешка не е известно, затова всичко без текста е неуспех.
+    - variables:
+        ok: >-
+          {{ resp.status | int(0) in range(200, 300)
+          and 'успешно изпратени' in (resp.content | string) }}
+        sentence: >-
+          {{ (resp.content | string
+          | regex_findall('Благодарим![^<]*?показание на водомер: *[0-9]+[.]')
+          | first) | default('', true) }}
     - if:
         - condition: template
-          value_template: "{{ resp.status | int(0) in range(200, 300) }}"
+          value_template: "{{ ok }}"
       then:
         - action: input_number.set_value
           target:
             entity_id: input_number.vik_last_reading
           data:
             value: "{{ reading | int }}"
-    - action: persistent_notification.create
-      data:
-        title: ВиК Перник
-        message: "Показание {{ reading | int }}, HTTP статус {{ resp.status }}"
+        - action: persistent_notification.create
+          data:
+            title: ВиК Перник
+            message: >-
+              {{ sentence if sentence
+              else 'Показание ' ~ (reading | int) ~ ' - сайтът потвърди, че данните са изпратени успешно.' }}
+      else:
+        - action: persistent_notification.create
+          data:
+            title: ВиК Перник
+            message: >-
+              Отчетът за показание {{ reading | int }} ВЕРОЯТНО НЕ Е ПРИЕТ
+              (HTTP статус {{ resp.status }}). Проверете ръчно на
+              https://vik-pernik.eu/client-self-report/ преди да изпратите отново.
