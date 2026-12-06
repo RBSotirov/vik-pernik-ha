@@ -7,7 +7,8 @@ Home Assistant конфигурация за самоотчет на водом�
 - `ha/` – файловете, които се копират ръчно в HA (rest_command, scripts, input_number,
   secrets.yaml.example)
 - `tests/` – тестове без мрежа
-- `README.md` – инструкции на български
+- `README.md` – инструкции на български за обикновени потребители
+- `docs/TECHNICAL.md` – техническа документация; `docs/images/` – снимки за README
 
 ## Команди
 ```bash
