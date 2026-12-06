@@ -39,6 +39,7 @@ https://vik-pernik.eu/client-self-report/ (POST, `application/x-www-form-urlenco
 | `ha/input_number.yaml` | `input_number: !include input_number.yaml` |
 | `ha/input_text.yaml` | `input_text: !include input_text.yaml` (helper `vik_last_result` с резултата от последния отчет) |
 | `ha/scripts.yaml` | `script: !include scripts.yaml` (или съдържанието му в съществуващия скрипт файл) |
+| `ha/packages/vik_pernik.yaml` | Всичко от горните четири файла в един HA package: `/config/packages/vik_pernik.yaml` + `homeassistant: packages: !include_dir_named packages`. Препоръчителният начин, описан в README. Тестът `PackageTest` проверява, че съвпада с отделните файлове. Ако промениш някой от тях, обнови и пакета. |
 | `ha/dashboard-card.yaml` | Dashboard -> Edit -> Add card -> Manual; поставя се съдържанието на файла |
 | `ha/secrets.yaml.example` | редът `vik_payload` се копира в `secrets.yaml` на HA с реалните данни |
 

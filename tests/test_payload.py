@@ -320,3 +320,33 @@ class ResultHelperTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class _SecretLoader(yaml.SafeLoader):
+    pass
+
+
+_SecretLoader.add_constructor("!secret", lambda loader, node: "!secret " + loader.construct_scalar(node))
+
+
+def _load(path):
+    return yaml.load(path.read_text(encoding="utf-8"), Loader=_SecretLoader)
+
+
+class PackageTest(unittest.TestCase):
+    """ha/packages/vik_pernik.yaml трябва да съвпада с отделните файлове в ha/."""
+
+    def test_package_matches_separate_files(self):
+        package = _load(HA / "packages" / "vik_pernik.yaml")
+        expected = {
+            "input_number": _load(HA / "input_number.yaml"),
+            "input_text": _load(HA / "input_text.yaml"),
+            "rest_command": _load(HA / "rest_command.yaml"),
+            "script": _load(HA / "scripts.yaml"),
+        }
+        self.assertEqual(package, expected)
+
+    def test_package_has_no_personal_data(self):
+        text = (HA / "packages" / "vik_pernik.yaml").read_text(encoding="utf-8")
+        self.assertIn("!secret vik_payload", text)
+        self.assertNotIn("custUid=", text)
