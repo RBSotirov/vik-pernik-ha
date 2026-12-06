@@ -56,6 +56,13 @@ vik_self_report:
             message: >-
               Няма отговор от сайта за показание {{ reading | int }}.
               Проверете ръчно дали е прието.
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.vik_last_result
+          data:
+            value: >-
+              {{ ('⚠️ Няма отговор от сайта за показание ' ~ (reading | int)
+              ~ '. Провери ръчно дали е прието.')[:255] }}
         - stop: "Няма отговор от сайта"
           error: true
     # Сайтът връща HTTP 200 и цялата HTML страница; успехът се познава по текста.
@@ -83,6 +90,13 @@ vik_self_report:
             message: >-
               {{ sentence if sentence
               else 'Показание ' ~ (reading | int) ~ ' - сайтът потвърди, че данните са изпратени успешно.' }}
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.vik_last_result
+          data:
+            value: >-
+              {{ ('✅ ' ~ (sentence if sentence
+              else 'Показание ' ~ (reading | int) ~ ' - сайтът потвърди, че данните са изпратени успешно.'))[:255] }}
       else:
         - action: persistent_notification.create
           data:
@@ -91,3 +105,10 @@ vik_self_report:
               Отчетът за показание {{ reading | int }} ВЕРОЯТНО НЕ Е ПРИЕТ
               (HTTP статус {{ resp.status }}). Проверете ръчно на
               https://vik-pernik.eu/client-self-report/ преди да изпратите отново.
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.vik_last_result
+          data:
+            value: >-
+              {{ ('❌ Отчетът за ' ~ (reading | int) ~ ' ВЕРОЯТНО НЕ Е ПРИЕТ (HTTP ' ~ resp.status
+              ~ '). Провери ръчно на сайта на ВиК.')[:255] }}

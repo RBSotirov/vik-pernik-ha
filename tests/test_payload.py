@@ -245,5 +245,78 @@ class HelperGatingTest(unittest.TestCase):
         self.assertIn("ВЕРОЯТНО НЕ Е ПРИЕТ", message)
 
 
+def _result_setters():
+    """input_text.set_value стъпките на трите клона: no_response, ok, failure."""
+    script = yaml.safe_load((HA / "scripts.yaml").read_text(encoding="utf-8"))
+    seq = script["vik_self_report"]["sequence"]
+    no_response = next(s for s in seq if "if" in s
+                       and s["if"][0].get("value_template") == "{{ resp is not defined }}")
+    gate = next(s for s in seq if "if" in s and s["if"][0].get("value_template") == "{{ ok }}")
+
+    def setters(steps):
+        return [s for s in _walk(steps) if s.get("action") == "input_text.set_value"]
+
+    found = {"no_response": setters(no_response["then"]),
+             "ok": setters(gate["then"]),
+             "failure": setters(gate["else"])}
+    for name, steps in found.items():
+        assert len(steps) == 1, name
+    return {name: steps[0] for name, steps in found.items()}
+
+
+def render_result(branch, reading=196, sentence="", status=200):
+    step = _result_setters()[branch]
+    return jinja2.Environment().from_string(step["data"]["value"]).render(
+        reading=reading, sentence=sentence, resp={"status": status}).strip()
+
+
+class ResultHelperTest(unittest.TestCase):
+    def test_setters_target_helper_after_notification(self):
+        script = yaml.safe_load((HA / "scripts.yaml").read_text(encoding="utf-8"))
+        seq = script["vik_self_report"]["sequence"]
+        gate = next(s for s in seq if "if" in s and s["if"][0].get("value_template") == "{{ ok }}")
+        no_response = next(s for s in seq if "if" in s
+                           and s["if"][0].get("value_template") == "{{ resp is not defined }}")
+        for steps in (no_response["then"], gate["then"], gate["else"]):
+            index = next(i for i, s in enumerate(steps) if s.get("action") == "input_text.set_value")
+            self.assertEqual(steps[index - 1]["action"], "persistent_notification.create")
+        for step in _result_setters().values():
+            self.assertEqual(step["target"]["entity_id"], "input_text.vik_last_result")
+        self.assertEqual(no_response["then"][-1], {"stop": "Няма отговор от сайта", "error": True})
+
+    def test_no_response_value(self):
+        self.assertEqual(render_result("no_response", reading="196.0"),
+                         "⚠️ Няма отговор от сайта за показание 196. Провери ръчно дали е прието.")
+
+    def test_success_value_uses_site_sentence_or_fallback(self):
+        self.assertEqual(render_result("ok", sentence=SENTENCE), "✅ " + SENTENCE)
+        self.assertEqual(render_result("ok", reading=42),
+                         "✅ Показание 42 - сайтът потвърди, че данните са изпратени успешно.")
+
+    def test_failure_value(self):
+        self.assertEqual(render_result("failure", status=503),
+                         "❌ Отчетът за 196 ВЕРОЯТНО НЕ Е ПРИЕТ (HTTP 503). Провери ръчно на сайта на ВиК.")
+
+    def test_values_never_exceed_255(self):
+        long_sentence = "Благодарим! " + "я" * 600
+        for branch in ("no_response", "ok", "failure"):
+            for reading in (0, 99999999):
+                out = render_result(branch, reading=reading, sentence=long_sentence, status=200)
+                self.assertLessEqual(len(out), 255, branch)
+        self.assertEqual(len(render_result("ok", sentence=long_sentence)), 255)
+
+    def test_helper_and_card_definitions(self):
+        helper = yaml.safe_load((HA / "input_text.yaml").read_text(encoding="utf-8"))["vik_last_result"]
+        self.assertEqual((helper["min"], helper["max"], helper["mode"]), (0, 255, "text"))
+        self.assertEqual(helper["icon"], "mdi:message-text")
+        card = yaml.safe_load((HA / "dashboard-card.yaml").read_text(encoding="utf-8"))
+        self.assertEqual(card["type"], "vertical-stack")
+        self.assertEqual([c["type"] for c in card["cards"]],
+                         ["tile", "tile", "markdown", "history-graph"])
+        self.assertEqual(card["cards"][1]["tap_action"], {"action": "more-info"})
+        self.assertIn("input_text.vik_last_result", card["cards"][2]["content"])
+        self.assertIn("⏳ Изпраща се…", card["cards"][2]["content"])
+
+
 if __name__ == "__main__":
     unittest.main()

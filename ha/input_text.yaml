@@ -1,0 +1,6 @@
+vik_last_result:
+  name: ВиК – резултат от последния отчет
+  min: 0
+  max: 255
+  mode: text
+  icon: mdi:message-text

@@ -10,19 +10,21 @@ https://vik-pernik.eu/client-self-report/ (POST, `application/x-www-form-urlenco
 |---|---|
 | `ha/rest_command.yaml` | `rest_command: !include rest_command.yaml` в `configuration.yaml` |
 | `ha/input_number.yaml` | `input_number: !include input_number.yaml` |
+| `ha/input_text.yaml` | `input_text: !include input_text.yaml` (helper `vik_last_result` с резултата от последния отчет) |
 | `ha/scripts.yaml` | `script: !include scripts.yaml` (или съдържанието му в съществуващия скрипт файл) |
+| `ha/dashboard-card.yaml` | Dashboard -> Edit -> Add card -> Manual; поставя се съдържанието на файла |
 | `ha/secrets.yaml.example` | редът `vik_payload` се копира в `secrets.yaml` на HA с реалните данни |
 
 `secrets.yaml` е в `.gitignore`; в repo-то няма лични данни.
 
 ## Как се пуска
 
-1. Добавете съдържанието на файловете към съществуващите (**не презаписвайте** наличните `scripts.yaml`, `secrets.yaml`, `input_number:` и `rest_command:` — дублиран ключ в `configuration.yaml` е грешка, а презаписаният `scripts.yaml` губи скриптовете, създадени през UI). Алтернатива: един HA package (`homeassistant: packages: !include_dir_named packages`) с трите блока в нов файл. Попълнете `vik_payload` в `secrets.yaml` (url-encode на кирилица и `@` — виж коментарите в примера).
+1. Добавете съдържанието на файловете към съществуващите (**не презаписвайте** наличните `scripts.yaml`, `secrets.yaml`, `input_number:` и `rest_command:` — дублиран ключ в `configuration.yaml` е грешка, а презаписаният `scripts.yaml` губи скриптовете, създадени през UI). Алтернатива: един HA package (`homeassistant: packages: !include_dir_named packages`) с четирите блока в нов файл. Попълнете `vik_payload` в `secrets.yaml` (url-encode на кирилица и `@` — виж коментарите в примера).
 2. Проверете конфигурацията и рестартирайте HA.
 3. Стартирайте `script.vik_self_report` с поле `reading`.
 
 Скриптът отказва (с известие) показание, което не е цяло число ≥ 0 или е по-малко от
-`input_number.vik_last_reading` (или helper-ът няма числова стойност). Горната граница е 99999999. При липса на отговор (timeout) се показва известие да се провери ръчно. При успех (HTTP 2xx и текст „успешно изпратени“ в отговора) записва показанието в helper-а и показва изречението от сайта; иначе показва известие, че отчетът вероятно не е приет, с HTTP статуса.
+`input_number.vik_last_reading` (или helper-ът няма числова стойност). Горната граница е 99999999. При липса на отговор (timeout) се показва известие да се провери ръчно. При успех (HTTP 2xx и текст „успешно изпратени“ в отговора) записва показанието в helper-а и показва изречението от сайта; иначе показва известие, че отчетът вероятно не е приет, с HTTP статуса. Краткият резултат (до 255 знака, с ✅/⚠️/❌) се записва и в `input_text.vik_last_result`, откъдето го чете картата в `ha/dashboard-card.yaml` (докато скриптът е `on`, картата показва „⏳ Изпраща се…“).
 
 Първото реално изпращане се прави ръчно от HA, не от агент или тест.
 
