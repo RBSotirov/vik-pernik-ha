@@ -1,0 +1,25 @@
+# Карта за dashboard-а (Edit dashboard -> Add card -> Manual). Показва последното
+# показание, бутон за скрипта и резултата от последния отчет.
+type: vertical-stack
+cards:
+  - type: tile
+    entity: input_number.vik_last_reading
+    name: Последно показание
+    icon: mdi:water
+  - type: tile
+    entity: script.vik_self_report
+    name: Изпрати показание
+    tap_action:
+      action: more-info
+  - type: markdown
+    content: >-
+      {% if is_state('script.vik_self_report', 'on') %}
+      ⏳ Изпраща се…
+      {% else %}
+      {{ states('input_text.vik_last_result') }}
+      {% endif %}
+  - type: history-graph
+    title: История на показанията
+    hours_to_show: 720
+    entities:
+      - entity: input_number.vik_last_reading
