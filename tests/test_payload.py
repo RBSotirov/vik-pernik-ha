@@ -1,5 +1,7 @@
+import re
 import threading
 import unittest
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -126,6 +128,121 @@ class ConfigTest(unittest.TestCase):
     def test_no_legacy_service_syntax(self):
         for name in ("scripts.yaml", "rest_command.yaml"):
             self.assertNotRegex((HA / name).read_text(encoding="utf-8"), r"(?m)^\s*-?\s*service:", name)
+
+
+SENTENCE = ("Благодарим! Данните бяха успешно изпратени за партида: "
+            "0000000 с показание на водомер: 196.")
+SUCCESS_HTML = f"<html><body><p>{SENTENCE}</p></body></html>"
+
+
+def _result_vars():
+    script = yaml.safe_load((HA / "scripts.yaml").read_text(encoding="utf-8"))
+    for step in script["vik_self_report"]["sequence"]:
+        if "variables" in step:
+            return step["variables"]
+    raise AssertionError("no variables step")
+
+
+def evaluate(status, content):
+    env = jinja2.Environment()
+    env.filters["regex_findall"] = lambda value, find: re.findall(find, value)
+    resp = {"status": status, "content": content}
+    return {name: env.from_string(tpl).render(resp=resp).strip()
+            for name, tpl in _result_vars().items()}
+
+
+class _ResponseHandler(BaseHTTPRequestHandler):
+    status = 200
+    body = b""
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.send_response(type(self).status)
+        self.end_headers()
+        self.wfile.write(type(self).body)
+
+    def log_message(self, *args):
+        pass
+
+
+def fetch(status, body):
+    _ResponseHandler.status = status
+    _ResponseHandler.body = body.encode("utf-8")
+    server = HTTPServer(("127.0.0.1", 0), _ResponseHandler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{server.server_port}/", data=b"x=1", method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                return resp.status, resp.read().decode("utf-8")
+        except urllib.error.HTTPError as err:
+            return err.code, err.read().decode("utf-8")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+class ResponseCheckTest(unittest.TestCase):
+    def test_success_page_recognised(self):
+        out = evaluate(*fetch(200, SUCCESS_HTML))
+        self.assertEqual(out["ok"], "True")
+        self.assertEqual(out["sentence"], SENTENCE)
+
+    def test_200_without_sentence_is_failure(self):
+        out = evaluate(*fetch(200, "<html><body>Грешка</body></html>"))
+        self.assertEqual(out["ok"], "False")
+        self.assertEqual(out["sentence"], "")
+
+    def test_500_is_failure_even_with_text(self):
+        self.assertEqual(evaluate(*fetch(500, "<html></html>"))["ok"], "False")
+        self.assertEqual(evaluate(*fetch(500, SUCCESS_HTML))["ok"], "False")
+
+    def test_words_without_full_sentence_is_success_with_empty_sentence(self):
+        out = evaluate(200, "<p>Данните бяха успешно изпратени.</p>")
+        self.assertEqual(out["ok"], "True")
+        self.assertEqual(out["sentence"], "")
+
+    def test_sentence_limited_to_one_element_in_large_page(self):
+        page = ("<html><body><span>Благодарим!</span>" + "<div>текст</div>" * 50
+                + f"<p>{SENTENCE}</p><p>показание на водомер: 5.</p></body></html>")
+        out = evaluate(*fetch(200, page))
+        self.assertEqual(out["ok"], "True")
+        self.assertEqual(out["sentence"], SENTENCE)
+
+
+def _walk(steps):
+    for step in steps:
+        yield step
+        for key in ("then", "else", "sequence"):
+            if key in step:
+                yield from _walk(step[key])
+
+
+class HelperGatingTest(unittest.TestCase):
+    def setUp(self):
+        script = yaml.safe_load((HA / "scripts.yaml").read_text(encoding="utf-8"))
+        self.seq = script["vik_self_report"]["sequence"]
+
+    def _setters(self, steps):
+        return [s for s in _walk(steps) if s.get("action") == "input_number.set_value"]
+
+    def test_helper_updated_only_in_ok_branch(self):
+        gates = [s for s in self.seq if "if" in s
+                 and s["if"][0].get("value_template") == "{{ ok }}"]
+        self.assertEqual(len(gates), 1)
+        gate = gates[0]
+        then_setters = self._setters(gate["then"])
+        self.assertEqual(len(then_setters), 1)
+        self.assertEqual(then_setters[0]["target"]["entity_id"], "input_number.vik_last_reading")
+        self.assertEqual(self._setters(gate.get("else", [])), [])
+        self.assertEqual(len(self._setters(self.seq)), 1)
+
+    def test_failure_notification_mentions_status_and_uncertainty(self):
+        gate = next(s for s in self.seq if "if" in s
+                    and s["if"][0].get("value_template") == "{{ ok }}")
+        message = gate["else"][0]["data"]["message"]
+        self.assertIn("resp.status", message)
+        self.assertIn("ВЕРОЯТНО НЕ Е ПРИЕТ", message)
 
 
 if __name__ == "__main__":
